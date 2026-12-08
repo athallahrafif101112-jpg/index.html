@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Tangkap Bintang</title>
+  <meta name="description" content="Game sederhana: geser keranjang, tangkap bintang yang jatuh, hindari bom!">
+  <meta name="theme-color" content="#0b1026">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%AD%90%3C/text%3E%3C/svg%3E">
+  <style>
+:root {
+  --bg: #070b1d;
+  --text: #f3f6ff;
+  --muted: #9aa6d1;
+  --gold: #ffd54a;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#app {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+
+/* Area game berbentuk potret dan mengisi layar: rasio dari ~9:19 (HP tinggi) sampai 3:4 (desktop) */
+#stage { --vh100: 100vh; }
+@supports (height: 100dvh) {
+  #stage { --vh100: 100dvh; }
+}
+#stage {
+  --h: min(var(--vh100), calc(100vw / 0.46));
+  position: relative;
+  height: var(--h);
+  width: min(100vw, calc(var(--h) * 0.75));
+  container-type: inline-size;
+  background: #0b1026;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (min-width: 640px) {
+  #stage { border-radius: 18px; box-shadow: 0 0 70px rgba(90, 110, 255, 0.28); }
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Tombol jeda & suara */
+.hud-btns {
+  position: absolute;
+  top: 0.6em;
+  right: 0.6em;
+  z-index: 3;
+  display: flex;
+  gap: 0.4em;
+  font-size: clamp(13px, 3.6cqw, 18px);
+}
+.icon-btn {
+  width: 2.6em;
+  height: 2.6em;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 16, 40, 0.55);
+  color: var(--text);
+  font: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.icon-btn:hover { background: rgba(40, 54, 120, 0.7); }
+.icon-btn:focus-visible, .btn:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Layar menu / jeda / game over */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  overflow-y: auto;
+  padding: 1.2em;
+  font-size: clamp(13px, 3.6cqw, 18px);
+  background: radial-gradient(ellipse at 50% 28%, rgba(34, 46, 120, 0.55), rgba(5, 8, 25, 0.9));
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.screen {
+  margin: auto;
+  width: 100%;
+  max-width: 22em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8em;
+  text-align: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 2.3em;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #fff6b8, #ffb300);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.title.small { font-size: 1.9em; }
+
+.lead { margin: 0; font-size: 1.1em; line-height: 1.4; }
+.muted { margin: 0; color: var(--muted); font-size: 0.9em; line-height: 1.4; }
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0.7em 1em;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45em 0.8em;
+  text-align: left;
+  font-size: 0.92em;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.9em;
+}
+.legend b { color: var(--gold); }
+
+.big-score {
+  margin: 0;
+  font-size: 4em;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 24px rgba(255, 190, 0, 0.45);
+}
+.badge {
+  margin: 0;
+  padding: 0.25em 0.9em;
+  border-radius: 999px;
+  font-weight: 700;
+  color: #1b1400;
+  background: linear-gradient(180deg, #ffe27a, #ffb300);
+}
+
+.btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.75em 2em;
+  font: inherit;
+  font-size: 1.1em;
+  font-weight: 700;
+  color: #1b1400;
+  background: linear-gradient(180deg, #ffe27a, #ffb300);
+  box-shadow: 0 5px 0 #b27a00, 0 10px 24px rgba(255, 179, 0, 0.3);
+  cursor: pointer;
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #b27a00; }
+.btn.secondary {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35);
+}
+.btn.small { padding: 0.5em 1.1em; font-size: 1em; }
+
+/* Papan skor */
+.lb {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  padding: 0.8em;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0.9em;
+}
+.lb-form { display: flex; gap: 0.5em; }
+.lb-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5em 0.8em;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  font: inherit;
+}
+.lb-title { margin: 0.2em 0 0; font-size: 1em; color: var(--gold); }
+.lb-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: rank;
+  max-height: 11em;
+  overflow-y: auto;
+  text-align: left;
+  font-size: 0.95em;
+}
+.lb-list li {
+  counter-increment: rank;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6em;
+  padding: 0.25em 0.2em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lb-list li:not(.note)::before {
+  content: counter(rank) ".";
+  width: 1.8em;
+  color: var(--muted);
+}
+.lb-list .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-list .lb-score { font-weight: 700; color: var(--gold); }
+.lb-list .note { color: var(--muted); justify-content: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+}
+</style>
+</head>
+<body>
+  <main id="app">
+    <div id="stage">
+      <canvas id="game" width="480" height="720" role="img" aria-label="Area permainan Tangkap Bintang"></canvas>
+
+      <div class="hud-btns">
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Jeda" title="Jeda (Esc)" hidden>⏸</button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="Suara" title="Suara">🔊</button>
+      </div>
+
+      <div id="overlay" class="overlay">
+
+        <!-- Menu awal -->
+        <section id="screen-menu" class="screen">
+          <h1 class="title">⭐ Tangkap Bintang</h1>
+          <p class="lead">Geser keranjang untuk menangkap bintang yang jatuh. Hindari bom!</p>
+          <ul class="legend">
+            <li>⭐ Bintang <b>+10</b></li>
+            <li>🌟 Bintang emas <b>+50</b></li>
+            <li>💣 Bom <b>−1 nyawa</b></li>
+            <li>❤️ Hati <b>+1 nyawa</b></li>
+          </ul>
+          <p class="muted">Tangkap beruntun tanpa terlewat untuk kombo ×2 sampai ×5.</p>
+          <p class="muted">Kontrol: gerakkan mouse / geser jari, atau tombol ← → (A / D). Jeda: Esc.</p>
+          <button id="btn-start" class="btn" type="button">Mulai Main</button>
+          <p class="muted">Skor tertinggi: <strong id="menu-best">0</strong></p>
+        </section>
+
+        <!-- Jeda -->
+        <section id="screen-pause" class="screen" hidden>
+          <h2 class="title small">Jeda</h2>
+          <button id="btn-resume" class="btn" type="button">Lanjut</button>
+          <button id="btn-pause-restart" class="btn secondary" type="button">Mulai Ulang</button>
+        </section>
+
+        <!-- Game over -->
+        <section id="screen-over" class="screen" hidden>
+          <h2 class="title small">Game Over</h2>
+          <p class="big-score"><span id="final-score">0</span></p>
+          <p id="record-badge" class="badge" hidden>🏆 Rekor baru!</p>
+          <p class="muted">Terbaik: <strong id="final-best">0</strong></p>
+
+          <!-- Papan skor online (muncul hanya jika Firebase sudah dikonfigurasi) -->
+          <div id="lb-section" class="lb" hidden>
+            <form id="lb-form" class="lb-form" autocomplete="off">
+              <input id="lb-name" type="text" maxlength="12" placeholder="Namamu" aria-label="Nama untuk papan skor">
+              <button id="lb-submit" class="btn small" type="submit">Kirim</button>
+            </form>
+            <p id="lb-status" class="muted" role="status"></p>
+            <h3 class="lb-title">Papan Skor</h3>
+            <ol id="lb-list" class="lb-list"></ol>
+          </div>
+
+          <button id="btn-restart" class="btn" type="button">Main Lagi</button>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- Logika game -->
+  <script>
+/* Tangkap Bintang — game sederhana berbasis HTML5 Canvas, tanpa library. */
+(() => {
+  "use strict";
+
+  /* ---------- Konfigurasi ---------- */
+  const W = 480;            // lebar dunia game (piksel logis)
+  let H = 720;              // tinggi dunia game, menyesuaikan bentuk layar (lihat resize)
+  const MIN_H = 640;
+  const MAX_H = 1050;
+  const START_LIVES = 3;
+  const MAX_LIVES = 5;
+  const LEVEL_EVERY = 200;  // naik level tiap kelipatan 200 poin
+
+  const STORE_BEST = "tangkap-bintang:best";
+  const STORE_MUTE = "tangkap-bintang:mute";
+  const STORE_NAME = "tangkap-bintang:name";
+
+  /* ---------- Util ---------- */
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const TAU = Math.PI * 2;
+
+  const store = {
+    get(key, fallback = null) {
+      try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
+      catch { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, value); } catch { /* mode privat: abaikan */ }
+    },
+  };
+
+  const canvas = $("game");
+  const ctx = canvas.getContext("2d");
+  const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- State ---------- */
+  let mode = "menu";        // menu | playing | paused | dying | over
+  let score = 0, lives = START_LIVES, level = 1, combo = 0;
+  let spawnTimer = 0, shake = 0, dyingTimer = 0, clock = 0;
+  let best = parseInt(store.get(STORE_BEST, "0"), 10) || 0;
+  let muted = store.get(STORE_MUTE) === "1";
+
+  const player = { x: W / 2, y: H - 88, w: 88, h: 46, target: W / 2, pulse: 0 };
+  let items = [];
+  let particles = [];
+  let floaters = [];
+  const keys = { left: false, right: false };
+
+  const bgStars = Array.from({ length: 70 }, () => ({
+    x: rand(0, W), y: rand(0, H), r: rand(0.4, 1.9), speed: rand(4, 18), phase: rand(0, TAU),
+  }));
+
+  /* ---------- Ukuran canvas (tajam di layar retina) ---------- */
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+
+    // lebar dunia tetap 480; tingginya mengikuti bentuk layar supaya HP tinggi terisi penuh
+    if (rect.width > 0 && rect.height > 0) {
+      const newH = clamp(Math.round((W * rect.height) / rect.width), MIN_H, MAX_H);
+      if (newH !== H) {
+        const k = newH / H;
+        for (const s of bgStars) s.y *= k;
+        for (const it of items) it.y *= k;
+        H = newH;
+        player.y = H - 88;
+      }
+    }
+  }
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
+
+  /* ---------- Suara (WebAudio, tanpa file) ---------- */
+  let audioCtx = null;
+  function tone(freq, dur, type = "sine", vol = 0.07, endFreq = null) {
+    if (muted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = audioCtx || new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch { /* suara bersifat opsional */ }
+  }
+  const sfx = {
+    start: () => tone(440, 0.15, "triangle", 0.08, 660),
+    star: () => tone(660, 0.12, "triangle", 0.08, 990),
+    gold: () => { tone(880, 0.12, "triangle", 0.09, 1320); setTimeout(() => tone(1320, 0.18, "triangle", 0.08), 90); },
+    heart: () => tone(520, 0.25, "sine", 0.09, 880),
+    bomb: () => tone(160, 0.35, "sawtooth", 0.1, 40),
+    over: () => tone(330, 0.6, "square", 0.06, 80),
+  };
+
+  /* ---------- Layar (menu / jeda / game over) ---------- */
+  function syncButtons() {
+    const pauseBtn = $("btn-pause");
+    pauseBtn.hidden = !(mode === "playing" || mode === "paused" || mode === "dying");
+    pauseBtn.disabled = mode === "dying";
+    pauseBtn.textContent = mode === "paused" ? "▶" : "⏸";
+    pauseBtn.setAttribute("aria-label", mode === "paused" ? "Lanjut" : "Jeda");
+    $("btn-sound").textContent = muted ? "🔇" : "🔊";
+  }
+
+  function showScreen(name) {
+    for (const n of ["menu", "pause", "over"]) $("screen-" + n).hidden = n !== name;
+    $("overlay").hidden = !name;
+    syncButtons();
+    const focusId = { menu: "btn-start", pause: "btn-resume", over: "btn-restart" }[name];
+    if (focusId) $(focusId).focus({ preventScroll: true });
+  }
+
+  /* ---------- Alur permainan ---------- */
+  function reset() {
+    score = 0; lives = START_LIVES; level = 1; combo = 0;
+    shake = 0; spawnTimer = 0.6;
+    items = []; particles = []; floaters = [];
+    player.x = player.target = W / 2;
+    player.pulse = 0;
+  }
+
+  function start() {
+    reset();
+    mode = "playing";
+    showScreen(null);
+    sfx.start();
+  }
+
+  function pause() {
+    if (mode !== "playing") return;
+    mode = "paused";
+    keys.left = keys.right = false;
+    showScreen("pause");
+  }
+
+  function resume() {
+    if (mode !== "paused") return;
+    mode = "playing";
+    showScreen(null);
+  }
+
+  function togglePause() {
+    if (mode === "playing") pause();
+    else if (mode === "paused") resume();
+  }
+
+  function beginDying() {
+    mode = "dying";       // jeda singkat supaya ledakan terlihat sebelum layar game over
+    dyingTimer = 0.9;
+    keys.left = keys.right = false;
+    syncButtons();
+  }
+
+  function finishGameOver() {
+    mode = "over";
+    sfx.over();
+    const record = score > best;
+    if (record) { best = score; store.set(STORE_BEST, String(best)); }
+    $("final-score").textContent = score;
+    $("final-best").textContent = best;
+    $("menu-best").textContent = best;
+    $("record-badge").hidden = !record;
+    showScreen("over");
+    setupLeaderboard();
+  }
+
+  /* ---------- Spawn & update ---------- */
+  const multiplier = () => Math.min(5, 1 + Math.floor(combo / 5));
+
+  function spawn() {
+    const r = Math.random();
+    const bombChance = Math.min(0.12 + level * 0.025, 0.34);
+    let type = "star";
+    if (r < bombChance) type = "bomb";
+    else if (r < bombChance + 0.06) type = "gold";
+    else if (lives < MAX_LIVES && r < bombChance + 0.06 + 0.035) type = "heart";
+
+    const radius = type === "bomb" ? 19 : type === "gold" ? 17 : 16;
+    const baseSpeed = Math.min(150 + level * 20, 420) * (H / 720); // waktu jatuh tetap sama di layar tinggi
+    items.push({
+      type,
+      r: radius,
+      x: rand(radius + 8, W - radius - 8),
+      y: -radius * 1.6,
+      vy: baseSpeed * rand(0.85, 1.25) * (type === "gold" ? 1.25 : 1),
+      rot: rand(0, TAU),
+      vr: rand(1.5, 3.5) * (Math.random() < 0.5 ? -1 : 1),
+    });
+  }
+
+  function hitsBasket(it) {
+    const top = player.y;
+    return it.y + it.r * 0.6 >= top
+      && it.y - it.r <= top + player.h * 0.6
+      && Math.abs(it.x - player.x) <= player.w / 2 + it.r * 0.3;
+  }
+
+  function burst(x, y, color, count, speed = 220) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, TAU);
+      const s = rand(0.3, 1) * speed;
+      particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0, max: rand(0.35, 0.8), color, size: rand(2, 4.5) });
+    }
+  }
+
+  function float(x, y, text, color) {
+    floaters.push({ x, y, text, color, life: 0, max: 0.9 });
+  }
+
+  function collect(it) {
+    player.pulse = 1;
+    if (it.type === "bomb") {
+      lives--;
+      combo = 0;
+      shake = reduceMotion ? 0 : 14;
+      burst(it.x, it.y, "#ff6b3d", 26);
+      burst(it.x, it.y, "#ffd54a", 12);
+      float(it.x, it.y - 12, "−1 ♥", "#ff7a7a");
+      sfx.bomb();
+      if (lives <= 0) beginDying();
+      return;
+    }
+    if (it.type === "heart") {
+      lives = Math.min(MAX_LIVES, lives + 1);
+      burst(it.x, it.y, "#ff6b8b", 14, 160);
+      float(it.x, it.y - 12, "+1 ♥", "#ff8fa8");
+      sfx.heart();
+      return;
+    }
+    const gold = it.type === "gold";
+    combo++;
+    const points = (gold ? 50 : 10) * multiplier();
+    score += points;
+    burst(it.x, it.y, gold ? "#ffcf3a" : "#fff0a0", gold ? 22 : 12, gold ? 260 : 180);
+    float(it.x, it.y - 12, "+" + points, gold ? "#ffd54a" : "#ffffff");
+    gold ? sfx.gold() : sfx.star();
+  }
+
+  function update(dt) {
+    if (mode === "paused") return;
+    clock += dt;
+
+    // latar & efek tetap bergerak di semua mode kecuali jeda
+    for (const s of bgStars) {
+      s.y += s.speed * dt * (mode === "playing" ? 1 : 0.4);
+      if (s.y > H) { s.y = -2; s.x = rand(0, W); }
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life += dt;
+      if (p.life >= p.max) { particles.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt;
+    }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i];
+      f.life += dt; f.y -= 42 * dt;
+      if (f.life >= f.max) floaters.splice(i, 1);
+    }
+    if (shake > 0) shake = Math.max(0, shake - dt * 30);
+    if (player.pulse > 0) player.pulse = Math.max(0, player.pulse - dt * 6);
+
+    if (mode === "dying") {
+      dyingTimer -= dt;
+      if (dyingTimer <= 0) finishGameOver();
+      return;
+    }
+    if (mode !== "playing") return;
+
+    // gerak keranjang
+    const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    if (dir) player.target = clamp(player.target + dir * 560 * dt, player.w / 2, W - player.w / 2);
+    player.x += (player.target - player.x) * Math.min(1, dt * 20);
+
+    // level & munculnya benda
+    level = 1 + Math.floor(score / LEVEL_EVERY);
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawn();
+      spawnTimer = Math.max(0.35, 0.95 - level * 0.06) * rand(0.7, 1.3);
+    }
+
+    for (let i = items.length - 1; i >= 0 && mode === "playing"; i--) {
+      const it = items[i];
+      it.y += it.vy * dt;
+      it.rot += it.vr * dt;
+      if (hitsBasket(it)) {
+        items.splice(i, 1);
+        collect(it);
+      } else if (it.y - it.r > H) {
+        items.splice(i, 1);
+        if (it.type === "star" || it.type === "gold") combo = 0; // bintang terlewat memutus kombo
+      }
+    }
+  }
+
+  /* ---------- Menggambar ---------- */
+  function starPath(cx, cy, outer, inner) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outer : inner;
+      const a = (Math.PI / 5) * i - Math.PI / 2;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function heartPath(cx, cy, s) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + s * 0.9);
+    ctx.bezierCurveTo(cx - s * 1.6, cy - s * 0.2, cx - s * 0.7, cy - s * 1.3, cx, cy - s * 0.4);
+    ctx.bezierCurveTo(cx + s * 0.7, cy - s * 1.3, cx + s * 1.6, cy - s * 0.2, cx, cy + s * 0.9);
+    ctx.closePath();
+  }
+
+  function drawBackground() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#0b1026");
+    g.addColorStop(0.6, "#1b1f4d");
+    g.addColorStop(1, "#3a2a63");
+    ctx.fillStyle = g;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
+
+    // bulan
+    const moon = ctx.createRadialGradient(392, 128, 6, 392, 128, 70);
+    moon.addColorStop(0, "rgba(255,250,220,.9)");
+    moon.addColorStop(0.35, "rgba(255,244,200,.25)");
+    moon.addColorStop(1, "rgba(255,244,200,0)");
+    ctx.fillStyle = moon;
+    ctx.beginPath(); ctx.arc(392, 128, 70, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#fff6d6";
+    ctx.beginPath(); ctx.arc(392, 128, 26, 0, TAU); ctx.fill();
+
+    // bintang latar berkelip
+    for (const s of bgStars) {
+      ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(clock * 2 + s.phase));
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // tanah
+    ctx.fillStyle = "#120d2b";
+    ctx.beginPath();
+    ctx.moveTo(-20, H + 20);
+    ctx.lineTo(-20, H - 36);
+    ctx.quadraticCurveTo(W * 0.25, H - 56, W * 0.5, H - 38);
+    ctx.quadraticCurveTo(W * 0.78, H - 22, W + 20, H - 44);
+    ctx.lineTo(W + 20, H + 20);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawItem(it) {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+
+    if (it.type === "star" || it.type === "gold") {
+      const gold = it.type === "gold";
+      ctx.rotate(Math.sin(it.rot) * 0.35);
+      ctx.shadowColor = gold ? "rgba(255,200,40,.9)" : "rgba(255,230,120,.8)";
+      ctx.shadowBlur = gold ? 22 : 14;
+      starPath(0, 0, it.r, it.r * 0.48);
+      const g = ctx.createRadialGradient(0, -2, 2, 0, 0, it.r);
+      if (gold) { g.addColorStop(0, "#fffbe0"); g.addColorStop(0.5, "#ffd54a"); g.addColorStop(1, "#ff9d00"); }
+      else { g.addColorStop(0, "#fffde7"); g.addColorStop(1, "#ffe066"); }
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = gold ? "#c77700" : "#e0a800";
+      ctx.stroke();
+    } else if (it.type === "bomb") {
+      ctx.shadowColor = "rgba(255,70,70,.55)";
+      ctx.shadowBlur = 12;
+      const g = ctx.createRadialGradient(-6, -4, 2, 0, 2, it.r);
+      g.addColorStop(0, "#5a5f7a");
+      g.addColorStop(1, "#14162a");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 2, it.r, 0, TAU); ctx.fill();
+      ctx.shadowBlur = 0;
+      // sumbu
+      ctx.strokeStyle = "#a07a45";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(it.r * 0.45, -it.r * 0.6);
+      ctx.quadraticCurveTo(it.r * 0.9, -it.r * 1.1, it.r * 0.6, -it.r * 1.45);
+      ctx.stroke();
+      // percikan api
+      const flick = 3.2 + Math.sin(clock * 30) * 1.4;
+      ctx.fillStyle = "#ffb300";
+      ctx.beginPath(); ctx.arc(it.r * 0.6, -it.r * 1.45, flick, 0, TAU); ctx.fill();
+      ctx.fillStyle = "#ff5a2e";
+      ctx.beginPath(); ctx.arc(it.r * 0.6, -it.r * 1.45, flick * 0.5, 0, TAU); ctx.fill();
+      // tanda bahaya
+      ctx.fillStyle = "#ff6a6a";
+      ctx.font = "800 17px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", 0, 4);
+    } else if (it.type === "heart") {
+      const s = it.r * 0.62 * (1 + Math.sin(clock * 8) * 0.07);
+      ctx.shadowColor = "rgba(255,90,140,.8)";
+      ctx.shadowBlur = 14;
+      heartPath(0, 0, s);
+      ctx.fillStyle = "#ff4f7b";
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffc2d1";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawBasket() {
+    const { x, y, w, h } = player;
+    ctx.save();
+    ctx.translate(x, y + h);
+    ctx.scale(1 + player.pulse * 0.1, 1 - player.pulse * 0.1);
+    ctx.translate(0, -h);
+
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, 0);
+    ctx.lineTo(w / 2, 0);
+    ctx.lineTo(w / 2 - 12, h - 8);
+    ctx.quadraticCurveTo(w / 2 - 12, h, w / 2 - 22, h);
+    ctx.lineTo(-w / 2 + 22, h);
+    ctx.quadraticCurveTo(-w / 2 + 12, h, -w / 2 + 12, h - 8);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#d8924a");
+    g.addColorStop(1, "#8a4f22");
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // anyaman
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = "rgba(60,25,5,.35)";
+    ctx.lineWidth = 2;
+    for (let i = -w; i < w; i += 14) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + h, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(i + h, 0); ctx.lineTo(i, h); ctx.stroke();
+    }
+    ctx.restore();
+
+    // bibir keranjang
+    ctx.fillStyle = "#f0b36a";
+    ctx.strokeStyle = "#7a431c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(-w / 2 - 4, -5, w + 8, 11, 6) : ctx.rect(-w / 2 - 4, -5, w + 8, 11);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawEffects() {
+    for (const p of particles) {
+      ctx.globalAlpha = 1 - p.life / p.max;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.font = "800 22px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const f of floaters) {
+      ctx.globalAlpha = 1 - f.life / f.max;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(0,0,0,.55)";
+      ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHUD() {
+    ctx.save();
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(0,0,0,.5)";
+
+    ctx.font = "800 24px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeText("Skor " + score, 16, 14);
+    ctx.fillText("Skor " + score, 16, 14);
+
+    ctx.font = "700 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#c9d3ff";
+    ctx.strokeText("Level " + level, W / 2 + 30, 18);
+    ctx.fillText("Level " + level, W / 2 + 30, 18);
+
+    // nyawa
+    const slots = Math.max(START_LIVES, lives);
+    for (let i = 0; i < slots; i++) {
+      heartPath(28 + i * 26, 62, 8);
+      if (i < lives) { ctx.fillStyle = "#ff4f7b"; ctx.fill(); }
+      else { ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2; ctx.stroke(); ctx.strokeStyle = "rgba(0,0,0,.5)"; ctx.lineWidth = 4; }
+    }
+
+    // kombo
+    if (combo >= 3) {
+      const text = "Kombo " + combo + "  ×" + multiplier();
+      ctx.font = "800 18px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffd54a";
+      ctx.strokeText(text, W / 2 + 30, 52);
+      ctx.fillText(text, W / 2 + 30, 52);
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    ctx.save();
+    if (shake > 0) ctx.translate(rand(-1, 1) * shake * 0.5, rand(-1, 1) * shake * 0.5);
+    drawBackground();
+    for (const it of items) drawItem(it);
+    if (mode !== "menu") drawBasket();
+    drawEffects();
+    ctx.restore();
+    if (mode !== "menu") drawHUD();
+  }
+
+  /* ---------- Papan skor online (opsional, lihat leaderboard.js) ---------- */
+  let submitted = false;
+
+  function setStatus(text) { $("lb-status").textContent = text; }
+
+  async function refreshBoard() {
+    const list = $("lb-list");
+    const note = (text) => {
+      list.textContent = "";
+      const li = document.createElement("li");
+      li.className = "note";
+      li.textContent = text;
+      list.append(li);
+    };
+    note("Memuat…");
+    try {
+      const rows = await window.Leaderboard.top(10);
+      if (!rows.length) { note("Belum ada skor. Jadilah yang pertama!"); return; }
+      list.textContent = "";
+      for (const row of rows) {
+        const li = document.createElement("li");
+        const name = document.createElement("span");
+        name.className = "lb-name";
+        name.textContent = row.name;          // textContent: aman dari injeksi HTML
+        const pts = document.createElement("span");
+        pts.className = "lb-score";
+        pts.textContent = row.score;
+        li.append(name, pts);
+        list.append(li);
+      }
+    } catch {
+      note("Gagal memuat papan skor.");
+    }
+  }
+
+  async function setupLeaderboard() {
+    const section = $("lb-section");
+    section.hidden = true;
+    const lb = window.Leaderboard;
+    if (!lb) return;
+    try { await lb.ready; } catch { return; }
+    if (!lb.enabled || mode !== "over") return;
+
+    submitted = false;
+    section.hidden = false;
+    $("lb-form").hidden = score <= 0;
+    $("lb-submit").disabled = false;
+    $("lb-name").value = store.get(STORE_NAME, "");
+    setStatus("");
+    refreshBoard();
+  }
+
+  $("lb-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (submitted || mode !== "over") return;
+    const name = $("lb-name").value.replace(/\s+/g, " ").trim().slice(0, 12);
+    if (!name) { setStatus("Isi namamu dulu ya."); return; }
+    submitted = true;
+    $("lb-submit").disabled = true;
+    setStatus("Mengirim…");
+    store.set(STORE_NAME, name);
+    try {
+      await window.Leaderboard.submit(name, score);
+      setStatus("Skor terkirim! 🎉");
+      refreshBoard();
+    } catch {
+      submitted = false;
+      $("lb-submit").disabled = false;
+      setStatus("Gagal mengirim. Coba lagi.");
+    }
+  });
+
+  /* ---------- Input ---------- */
+  function pointTo(e) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    player.target = clamp(x, player.w / 2, W - player.w / 2);
+  }
+  window.addEventListener("pointermove", (e) => { if (mode === "playing") pointTo(e); });
+  canvas.addEventListener("pointerdown", (e) => { if (mode === "playing") pointTo(e); });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement) return; // jangan ganggu pengetikan nama
+    switch (e.key) {
+      case "ArrowLeft": case "a": case "A": keys.left = true; e.preventDefault(); break;
+      case "ArrowRight": case "d": case "D": keys.right = true; e.preventDefault(); break;
+      case "Escape": case "p": case "P": togglePause(); break;
+    }
+  });
+  window.addEventListener("keyup", (e) => {
+    switch (e.key) {
+      case "ArrowLeft": case "a": case "A": keys.left = false; break;
+      case "ArrowRight": case "d": case "D": keys.right = false; break;
+    }
+  });
+
+  // otomatis jeda kalau tab/jendela ditinggalkan
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+  window.addEventListener("blur", () => { keys.left = keys.right = false; pause(); });
+
+  $("btn-start").addEventListener("click", start);
+  $("btn-restart").addEventListener("click", start);
+  $("btn-pause-restart").addEventListener("click", start);
+  $("btn-resume").addEventListener("click", resume);
+  $("btn-pause").addEventListener("click", togglePause);
+  $("btn-sound").addEventListener("click", () => {
+    muted = !muted;
+    store.set(STORE_MUTE, muted ? "1" : "0");
+    syncButtons();
+    if (!muted) sfx.star();
+  });
+
+  /* ---------- Mulai ---------- */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  $("menu-best").textContent = best;
+  showScreen("menu");
+  requestAnimationFrame(frame);
+})();
+</script>
+  <!-- Papan skor online (Firebase). Isi firebaseConfig di bagian awal skrip ini. -->
+  <script type="module">
+// Konfigurasi Firebase untuk papan skor online.
+//
+// Cara mengisi (semua lewat browser, tanpa terminal):
+//   1. Buka https://console.firebase.google.com → pilih project kamu.
+//   2. Project settings (ikon roda gigi) → bagian "Your apps" → daftarkan aplikasi Web (ikon </>).
+//   3. Salin isi objek firebaseConfig, lalu tempel menggantikan nilai "ISI_..." di bawah.
+//
+// Catatan: nilai-nilai ini BUKAN rahasia, aman berada di repo publik.
+// Yang melindungi data adalah aturan Firestore (lihat firestore-rules.txt).
+// Selama masih berisi "ISI_...", game tetap berjalan normal tanpa papan skor online.
+
+const firebaseConfig = {
+  apiKey: "ISI_API_KEY",
+  authDomain: "ISI_PROJECT_ID.firebaseapp.com",
+  projectId: "ISI_PROJECT_ID",
+  storageBucket: "ISI_PROJECT_ID.firebasestorage.app",
+  messagingSenderId: "ISI_SENDER_ID",
+  appId: "ISI_APP_ID",
+};
+
+// Papan skor online memakai Firebase Firestore, dimuat lewat CDN (tanpa npm / bundler).
+// Modul ini opsional: kalau Firebase belum dikonfigurasi atau gagal dimuat,
+// game tetap berjalan dan bagian papan skor disembunyikan.
+
+
+const FIREBASE_VERSION = "12.0.0";
+const CDN = `https://www.gstatic.com/firebasejs/${FIREBASE_VERSION}`;
+const COLLECTION = "scores";
+
+const isConfigured = (cfg) =>
+  Boolean(cfg && cfg.apiKey && cfg.projectId && !/^ISI_/i.test(cfg.apiKey) && !/^ISI_/i.test(cfg.projectId));
+
+const api = {
+  enabled: false,
+  ready: null,
+  async submit() { throw new Error("Papan skor nonaktif"); },
+  async top() { return []; },
+};
+
+api.ready = (async () => {
+  if (!isConfigured(firebaseConfig)) return;
+  try {
+    const [{ initializeApp }, fs] = await Promise.all([
+      import(`${CDN}/firebase-app.js`),
+      import(`${CDN}/firebase-firestore.js`),
+    ]);
+    const db = fs.getFirestore(initializeApp(firebaseConfig));
+    const scores = fs.collection(db, COLLECTION);
+
+    api.submit = async (name, score) => {
+      await fs.addDoc(scores, {
+        name: String(name).slice(0, 12),
+        score: Math.floor(score),
+        createdAt: fs.serverTimestamp(),
+      });
+    };
+
+    api.top = async (count = 10) => {
+      const snap = await fs.getDocs(fs.query(scores, fs.orderBy("score", "desc"), fs.limit(count)));
+      return snap.docs.map((doc) => {
+        const data = doc.data();
+        return { name: String(data.name ?? "???"), score: Number(data.score) || 0 };
+      });
+    };
+
+    api.enabled = true;
+  } catch (err) {
+    console.warn("Papan skor online tidak aktif:", err);
+  }
+})();
+
+window.Leaderboard = api;
+</script>
+</body>
+</html>
